@@ -34,6 +34,33 @@ const TEMPLATE = [
 
 /* ── 처음 한 번 ── */
 const SCHEMA = 2;
+/* 속도(2026-12, 올포오션과 같은 방법): Utilities.formatDate 는 부를 때마다 구글 서버를 거쳐 느리다(목록 수백 줄이면 수십 초).
+   1990년 이후 한국 시각은 늘 UTC+9 라 계산으로 바로 만들고, 그 전(시트의 '시각만' 칸 = 1899-12-30)이나 처음 보는 형식은 Utilities 로 하고 결과를 기억한다 */
+var kstF0_ = {};
+function kstFmt_(d, f) {
+  var t = (d instanceof Date ? d : new Date(d)).getTime();
+  if (t > 6.3e11) {
+    var z = new Date(t + 324e5), x = z.toISOString(), Y = x.slice(0, 4), M = x.slice(5, 7), D = x.slice(8, 10), h = x.slice(11, 13), m = x.slice(14, 16), s = x.slice(17, 19);
+    switch (f) {
+      case 'yyyy-MM-dd': return Y + '-' + M + '-' + D;
+      case 'yyyyMMdd': return Y + M + D;
+      case 'yyyyMMddHHmm': return Y + M + D + h + m;
+      case 'yyyy-MM-dd HH:mm': return Y + '-' + M + '-' + D + ' ' + h + ':' + m;
+      case 'yyyy-MM-dd HH:mm:ss': return Y + '-' + M + '-' + D + ' ' + h + ':' + m + ':' + s;
+      case "yyyy-MM-dd'T'HH:mm": return Y + '-' + M + '-' + D + 'T' + h + ':' + m;
+      case "yyyy-MM-dd'T'HH:mm:ss": return Y + '-' + M + '-' + D + 'T' + h + ':' + m + ':' + s;
+      case 'MM/dd HH:mm': return M + '/' + D + ' ' + h + ':' + m;
+      case 'MM-dd HH:mm': return M + '-' + D + ' ' + h + ':' + m;
+      case 'HH:mm': return h + ':' + m;
+      case 'HH:mm:ss': return h + ':' + m + ':' + s;
+      case 'H': return String(+h);
+      case 'u': return String(z.getUTCDay() || 7);
+    }
+  }
+  var k = f + '|' + t;
+  return kstF0_[k] || (kstF0_[k] = Utilities.formatDate(new Date(t), 'Asia/Seoul', f));
+}
+
 function migrate_() {
   const P = PropertiesService.getScriptProperties();
   if (+P.getProperty('SCHEMA') === SCHEMA) return;
@@ -166,7 +193,7 @@ function load_(me) {
     top100: m.top100 === 'true' || m.top100 === true, kind: m.kind || '산' }));
   // 카카오 지도 JavaScript 키: 화면에 공개되는 키(등록한 주소에서만 동작)라 앱에 보내도 된다. 저장소에는 넣지 않고 스크립트 속성에서
   const kakao = prop_('KAKAO_KEY') || prop_('KAKAO_JS_KEY') || prop_('KAKAO_JAVASCRIPT_KEY') || '';
-  const data = { kakao, me: me.id, today: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), people, mountains, visits, trips, photos, carspots, carTemplate: getSetting_('carTemplate', CAR_TEMPLATE),
+  const data = { kakao, me: me.id, today: kstFmt_(new Date(), 'yyyy-MM-dd'), people, mountains, visits, trips, photos, carspots, carTemplate: getSetting_('carTemplate', CAR_TEMPLATE),
     template: getSetting_('template', TEMPLATE), radius: +getSetting_('radius', 300) };
   if (admin) data.admin = { pending: us.filter(u => u.status === 'pending').map(u => ({ id: u.id, name: u.name, at: String(u.at).slice(0, 16).replace('T', ' ') })) };
   return data;
@@ -175,7 +202,7 @@ function load_(me) {
 /* ── 쓰기 ── */
 function checkin_(me, q) {
   const m = rows_('산').find(x => x.id === q.mt); if (!m) throw new Error('없는 산이에요');
-  const now = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+  const now = kstFmt_(new Date(), 'yyyy-MM-dd');
   // 인증은 오늘만. '기록만'은 지난 산행 날짜를 받을 수 있다
   const today = !q.verified && /^\d{4}-\d\d-\d\d$/.test(q.date || '') && q.date <= now ? q.date : now;
   // 같은 날 같은 산은 한 번만 (인증됨이 오면 기록만을 인증됨으로 바꾼다)
@@ -193,7 +220,7 @@ function photo_(me, q) {
   if (!/^data:image\/jpeg;base64,/.test(q.data || '')) throw new Error('사진을 읽지 못했어요');
   const folder = DriveApp.getFolderById(prop_('FOLDER_ID')), id = newId_('p');
   const save = (d, n) => folder.createFile(Utilities.newBlob(Utilities.base64Decode(d.split(',')[1]), 'image/jpeg', n)).getId();
-  const date = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+  const date = kstFmt_(new Date(), 'yyyy-MM-dd');
   const file = save(q.data, date + '_' + me.name + '_' + id + '.jpg');
   const thumb = q.thumb ? save(q.thumb, date + '_' + id + '_작게.jpg') : '';
   append_('사진', { id, user: me.id, mt: q.mt, date, file, thumb, at: now_() });
@@ -447,7 +474,7 @@ function addCar_(me, q) {
 }
 function carLog_(me, q) {
   if (!rows_('차박지').some(c => c.id === q.spot)) throw new Error('없는 차박지예요');
-  const now = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), date = /^\d{4}-\d\d-\d\d$/.test(q.date || '') && q.date <= now ? q.date : now;
+  const now = kstFmt_(new Date(), 'yyyy-MM-dd'), date = /^\d{4}-\d\d-\d\d$/.test(q.date || '') && q.date <= now ? q.date : now;
   append_('차박기록', { id: newId_('l'), spot: q.spot, user: me.id, date, nights: Math.max(0, Math.min(30, +q.nights || 1)), score: Math.max(0, Math.min(5, +q.score || 0)), note: String(q.note || '').slice(0, 300), at: now_() });
 }
 function delCar_(me, q) {
@@ -529,9 +556,9 @@ function rows_(name) {
 function append_(name, o) { rowsDirty_(name); const s = sh_(name); s.appendRow(SHEETS[name].map(k => cellOut_(o[k]))); }
 function set_(name, row, key, val) { rowsDirty_(name); sh_(name).getRange(row, SHEETS[name].indexOf(key) + 1).setValue(cellOut_(val)); }
 function del_(name, row) { rowsDirty_(name); sh_(name).deleteRow(row); }
-const cellIn_ = v => v instanceof Date ? Utilities.formatDate(v, TZ, 'yyyy-MM-dd') : String(v == null ? '' : v);
+const cellIn_ = v => v instanceof Date ? kstFmt_(v, 'yyyy-MM-dd') : String(v == null ? '' : v);
 const cellOut_ = v => (typeof v === 'string' && /^[=+\-@]/.test(v)) ? "'" + v : (v == null ? '' : v);
 const json_ = (s, d) => { try { return s ? JSON.parse(s) : d; } catch (e) { return d; } };
-const now_ = () => Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd'T'HH:mm:ss");
+const now_ = () => kstFmt_(new Date(), "yyyy-MM-dd'T'HH:mm:ss");
 function getSetting_(k, d) { const r = rows_('설정').find(x => x.key === k); return r ? json_(r.value, d) : d; }
 function setSetting_(k, v) { const r = rows_('설정').find(x => x.key === k); if (r) set_('설정', r._row, 'value', JSON.stringify(v)); else append_('설정', { key: k, value: JSON.stringify(v) }); }
